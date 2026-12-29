@@ -770,6 +770,7 @@ pub fn spawn_spec_watcher(
     telemetry: Arc<TelemetryStore>,
     quiet: bool,
 ) -> anyhow::Result<RecommendedWatcher> {
+    let watch_file = path.clone();
     let target_name = path.file_name().map(|n| n.to_os_string());
     let watch_dir = path
         .parent()
@@ -821,6 +822,7 @@ pub fn spawn_spec_watcher(
     })?;
 
     watcher.watch(&watch_dir, RecursiveMode::NonRecursive)?;
+    let _ = watcher.watch(&watch_file, RecursiveMode::NonRecursive);
     Ok(watcher)
 }
 
@@ -832,6 +834,7 @@ pub fn spawn_db_watcher(
     telemetry: Arc<TelemetryStore>,
     quiet: bool,
 ) -> anyhow::Result<RecommendedWatcher> {
+    let watch_file = path.clone();
     let target_name = path.file_name().map(|n| n.to_os_string());
     let watch_dir = path
         .parent()
@@ -883,5 +886,6 @@ pub fn spawn_db_watcher(
     })?;
 
     watcher.watch(&watch_dir, RecursiveMode::NonRecursive)?;
+    let _ = watcher.watch(&watch_file, RecursiveMode::NonRecursive);
     Ok(watcher)
 }
