@@ -10,29 +10,25 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.target }})
+    name: Build (${{ matrix.targets }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
             archive: tar.gz
             cross_arm64: false
           - os: ubuntu-latest
-            target: aarch64-unknown-linux-gnu
+            targets: aarch64-unknown-linux-gnu
             archive: tar.gz
             cross_arm64: true
           - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: tar.gz
-            cross_arm64: false
-          - os: macos-latest
-            target: x86_64-apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
             archive: tar.gz
             cross_arm64: false
           - os: windows-latest
-            target: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
             archive: zip
             cross_arm64: false
     runs-on: ${{ matrix.os }}
@@ -40,36 +36,41 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
       - name: Install aarch64 Linux cross-compiler
         if: matrix.cross_arm64
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
-      - name: Build release binary
+      - name: Build & Package (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
         env:
           CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
-        run: cargo build --release --locked --bin mocktap --target ${{ matrix.target }}
-      - name: Package (Unix)
-        if: matrix.archive == 'tar.gz'
-        shell: bash
         run: |
-          mkdir -p dist stage
-          cp "target/${{ matrix.target }}/release/mocktap" stage/
-          cp README.md LICENSE stage/
-          tar -czf "dist/mocktap-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" -C stage .
-      - name: Package (Windows)
+          mkdir -p dist
+          IFS=',' read -ra TARGET_LIST <<< "${{ matrix.targets }}"
+          for target in "${TARGET_LIST[@]}"; do
+            cargo build --release --locked --bin mocktap --target "$target"
+            rm -rf stage && mkdir -p stage
+            cp "target/$target/release/mocktap" stage/
+            cp README.md LICENSE stage/
+            tar -czf "dist/mocktap-${{ github.ref_name }}-$target.tar.gz" -C stage .
+          done
+      - name: Build & Package (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
+          $target = "${{ matrix.targets }}"
+          cargo build --release --locked --bin mocktap --target $target
           New-Item -ItemType Directory -Force -Path dist, stage | Out-Null
-          Copy-Item "target\${{ matrix.target }}\release\mocktap.exe" stage\
+          Copy-Item "target\$target\release\mocktap.exe" stage\
           Copy-Item README.md, LICENSE stage\
           Compress-Archive -Path "stage\*" `
-            -DestinationPath "dist\mocktap-${{ github.ref_name }}-${{ matrix.target }}.zip"
+            -DestinationPath "dist\mocktap-${{ github.ref_name }}-$target.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: mocktap-${{ matrix.target }}
+          name: mocktap-${{ matrix.os }}-${{ matrix.cross_arm64 }}
           path: dist/*
 
   publish:
