@@ -1,0 +1,14 @@
+[package]
+name = "mocktap-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Sans-IO OpenAPI 3.0/3.1 mock generator, contract validator, and json-server engine for mocktap"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+regex.workspace = true

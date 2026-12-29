@@ -1,0 +1,6 @@
+/target
+Cargo.lock
+*.jsonl
+*.tmp
+.DS_Store
+Thumbs.db
