@@ -7,10 +7,14 @@ use hyper::Request;
 use hyper::body::Bytes;
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
-use mocktap_core::{EXAMPLE_DB_JSON, EXAMPLE_OPENAPI_YAML, JsonDb, MockConfig, load_spec_from_str};
+use mocktap_core::{
+    EXAMPLE_DB_JSON, EXAMPLE_OPENAPI_YAML, JsonDb, MockConfig, RedactionConfig, load_spec_from_str,
+};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::server::{JsonServerState, MockServerState, build_json_router, build_mock_router};
+use crate::server::{
+    FaultConfig, JsonServerState, MockServerState, build_json_router, build_mock_router,
+};
 use crate::telemetry::{ServerMode, TelemetryStore, percentile};
 
 #[derive(Debug, Clone)]
@@ -77,10 +81,12 @@ async fn bench_mock_case(
         None,
         None,
         false,
+        RedactionConfig::default(),
     )?;
     let app = build_mock_router(MockServerState {
         spec: Arc::new(RwLock::new(spec)),
         mock_config: MockConfig { dynamic, seed: 42 },
+        fault_config: FaultConfig::default(),
         validate_request: false,
         cors: false,
         quiet: true,
@@ -121,12 +127,13 @@ async fn bench_json_case(
         None,
         None,
         false,
+        RedactionConfig::default(),
     )?;
     let app = build_json_router(JsonServerState {
         db: Arc::new(RwLock::new(db)),
         db_path: None,
         persist_writes: false,
-        delay_ms: 0,
+        fault_config: FaultConfig::default(),
         cors: false,
         quiet: true,
         last_self_write: Arc::new(RwLock::new(None)),

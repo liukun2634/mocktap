@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="mocktap v1.0.0 — Single 3.04 MB Rust Binary Replacing Stoplight Prism and json-server">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="55%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="50%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="glowCyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="glowGreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="8" y="8" width="1184" height="404" rx="20" fill="url(#bg)" stroke="#1f2937" stroke-width="2"/>
+  <rect x="8" y="8" width="1184" height="5" rx="2" fill="url(#accent)"/>
+
+  <!-- Subtle ambient glows -->
+  <circle cx="190" cy="110" r="180" fill="url(#glowCyan)"/>
+  <circle cx="1040" cy="320" r="210" fill="url(#glowGreen)"/>
+
+  <!-- Subtle grid dots -->
+  <g fill="#334155" opacity="0.35">
+    <circle cx="960" cy="56" r="2"/><circle cx="990" cy="56" r="2"/><circle cx="1020" cy="56" r="2"/><circle cx="1050" cy="56" r="2"/><circle cx="1080" cy="56" r="2"/><circle cx="1110" cy="56" r="2"/>
+    <circle cx="960" cy="86" r="2"/><circle cx="990" cy="86" r="2"/><circle cx="1020" cy="86" r="2"/><circle cx="1050" cy="86" r="2"/><circle cx="1080" cy="86" r="2"/><circle cx="1110" cy="86" r="2"/>
+    <circle cx="960" cy="116" r="2"/><circle cx="990" cy="116" r="2"/><circle cx="1020" cy="116" r="2"/><circle cx="1050" cy="116" r="2"/><circle cx="1080" cy="116" r="2"/><circle cx="1110" cy="116" r="2"/>
+  </g>
+
+  <!-- Brand mark -->
+  <g transform="translate(56, 54)">
+    <rect x="0" y="0" width="56" height="56" rx="14" fill="#0f172a" stroke="#22d3ee" stroke-width="2"/>
+    <path d="M14 38 L22 18 L28 31 L34 18 L42 38" fill="none" stroke="#22d3ee" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="42" cy="18" r="4" fill="#34d399"/>
+  </g>
+
+  <!-- Title & version pill -->
+  <text x="130" y="92" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" fill="#f8fafc" letter-spacing="-1">mocktap</text>
+  <g transform="translate(325, 62)">
+    <rect x="0" y="0" width="96" height="32" rx="16" fill="#0e7490" fill-opacity="0.3" stroke="#22d3ee" stroke-width="1.2"/>
+    <text x="48" y="21" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700" fill="#67e8f9">v1.0.0 GA</text>
+  </g>
+  <g transform="translate(432, 62)">
+    <rect x="0" y="0" width="166" height="32" rx="16" fill="#065f46" fill-opacity="0.3" stroke="#34d399" stroke-width="1.2"/>
+    <text x="83" y="21" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" font-weight="600" fill="#6ee7b7">forbid(unsafe_code)</text>
+  </g>
+
+  <!-- Subtitle -->
+  <text x="56" y="150" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#e2e8f0">
+    One tiny Rust binary replacing Stoplight Prism + json-server
+  </text>
+  <text x="56" y="182" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#94a3b8">
+    OpenAPI 3.0/3.1 Mock &amp; Contract Proxy · Zero-Config db.json CRUD · Live Ratatui TUI · CI Diff Gate &amp; Prometheus
+  </text>
+
+  <!-- Command pills -->
+  <g transform="translate(56, 206)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13">
+    <rect x="0" y="0" width="286" height="34" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="14" y="22" fill="#22d3ee">$</text>
+    <text x="28" y="22" fill="#e2e8f0">mocktap mock --demo --tui</text>
+
+    <rect x="302" y="0" width="332" height="34" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="316" y="22" fill="#c084fc">$</text>
+    <text x="330" y="22" fill="#e2e8f0">mocktap proxy api.yaml --strict</text>
+
+    <rect x="650" y="0" width="298" height="34" rx="8" fill="#1e293b" stroke="#334155"/>
+    <text x="664" y="22" fill="#34d399">$</text>
+    <text x="678" y="22" fill="#e2e8f0">mocktap json db.json --write</text>
+  </g>
+
+  <!-- 4 Verified KPI cards -->
+  <g transform="translate(56, 268)">
+    <!-- Card 1: Binary Size -->
+    <rect x="0" y="0" width="256" height="110" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="20" y="28" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.8">RELEASE BINARY</text>
+    <text x="20" y="66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="30" font-weight="800" fill="#22d3ee">3.04 MB</text>
+    <text x="20" y="92" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" fill="#34d399">-65.3% slimmed (from 8.76 MB)</text>
+
+    <!-- Card 2: Throughput -->
+    <rect x="276" y="0" width="256" height="110" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="296" y="28" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.8">PEAK THROUGHPUT</text>
+    <text x="296" y="66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="30" font-weight="800" fill="#34d399">27,402 r/s</text>
+    <text x="296" y="92" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" fill="#94a3b8">P50 1.08 ms · P99 2.67 ms</text>
+
+    <!-- Card 3: Cold Start -->
+    <rect x="552" y="0" width="256" height="110" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="572" y="28" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.8">SERVER COLD START</text>
+    <text x="572" y="66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="30" font-weight="800" fill="#a78bfa">0.58 ms</text>
+    <text x="572" y="92" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" fill="#94a3b8">Zero Node.js · Zero node_modules</text>
+
+    <!-- Card 4: CI & Observability -->
+    <rect x="828" y="0" width="260" height="110" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="848" y="28" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#94a3b8" letter-spacing="0.8">PRODUCTION CI GATE</text>
+    <text x="848" y="66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="26" font-weight="800" fill="#fbbf24">JUnit · Diff</text>
+    <text x="848" y="92" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" fill="#94a3b8">Prometheus · .jsonl.gz · --redact</text>
+  </g>
+</svg>

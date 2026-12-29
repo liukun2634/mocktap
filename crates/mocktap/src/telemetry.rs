@@ -1,14 +1,16 @@
 use std::collections::{BTreeMap, VecDeque};
-use std::fs::OpenOptions;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use mocktap_core::{
-    CollectionSummary, ContractReport, EndpointViolationGroup, OpenApiSpec, RouteSummary, Severity,
-    TrafficRecord, Violation, ViolationDirection,
+    CollectionSummary, ContractReport, EndpointViolationGroup, OpenApiSpec, RedactionConfig,
+    RouteSummary, Severity, TrafficRecord, Violation, ViolationDirection,
 };
 use serde_json::Value;
 
@@ -29,6 +31,71 @@ impl ServerMode {
             Self::Proxy => "CONTRACT PROXY",
             Self::Json => "JSON-SERVER",
         }
+    }
+
+    pub fn metric_label(&self) -> &'static str {
+        match self {
+            Self::Mock => "mock",
+            Self::Proxy => "proxy",
+            Self::Json => "json",
+        }
+    }
+}
+
+enum RecordSink {
+    Plain(BufWriter<File>),
+    Gzip(Option<GzEncoder<File>>),
+}
+
+impl RecordSink {
+    fn open(path: &PathBuf) -> anyhow::Result<Self> {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        let is_gz = path
+            .to_str()
+            .is_some_and(|s| s.to_ascii_lowercase().ends_with(".gz"));
+        if is_gz {
+            let file = File::create(path)?;
+            Ok(Self::Gzip(Some(GzEncoder::new(file, Compression::fast()))))
+        } else {
+            let file = OpenOptions::new().create(true).append(true).open(path)?;
+            Ok(Self::Plain(BufWriter::new(file)))
+        }
+    }
+
+    fn write_line(&mut self, line: &str) {
+        match self {
+            Self::Plain(w) => {
+                let _ = writeln!(w, "{line}");
+                let _ = w.flush();
+            }
+            Self::Gzip(Some(enc)) => {
+                let _ = writeln!(enc, "{line}");
+            }
+            Self::Gzip(None) => {}
+        }
+    }
+
+    fn finish(&mut self) {
+        match self {
+            Self::Plain(w) => {
+                let _ = w.flush();
+            }
+            Self::Gzip(opt) => {
+                if let Some(enc) = opt.take() {
+                    let _ = enc.finish();
+                }
+            }
+        }
+    }
+}
+
+impl Drop for RecordSink {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 
@@ -94,10 +161,12 @@ struct TelemetryInner {
     total_requests: u64,
     requests_with_violations: u64,
     total_violations: u64,
+    faults_injected: u64,
     status_2xx: u64,
     status_3xx: u64,
     status_4xx: u64,
     status_5xx: u64,
+    method_status_counts: BTreeMap<(String, String), u64>,
     recent_timestamps: VecDeque<Instant>,
     latency_samples: VecDeque<f64>,
     recent_requests: VecDeque<RequestLogEntry>,
@@ -117,7 +186,8 @@ pub struct TelemetryStore {
     source_label: String,
     upstream_label: Option<String>,
     keep_report_records: bool,
-    record_file: Option<Mutex<std::fs::File>>,
+    redaction: RedactionConfig,
+    record_sink: Option<Mutex<RecordSink>>,
     next_id: AtomicU64,
     inner: RwLock<TelemetryInner>,
 }
@@ -130,17 +200,10 @@ impl TelemetryStore {
         upstream_label: Option<String>,
         record_path: Option<PathBuf>,
         keep_report_records: bool,
+        redaction: RedactionConfig,
     ) -> anyhow::Result<Arc<Self>> {
-        let record_file = match record_path {
-            Some(path) => {
-                if let Some(parent) = path.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    std::fs::create_dir_all(parent)?;
-                }
-                let file = OpenOptions::new().create(true).append(true).open(&path)?;
-                Some(Mutex::new(file))
-            }
+        let record_sink = match record_path {
+            Some(path) => Some(Mutex::new(RecordSink::open(&path)?)),
             None => None,
         };
 
@@ -150,16 +213,19 @@ impl TelemetryStore {
             source_label,
             upstream_label,
             keep_report_records,
-            record_file,
+            redaction,
+            record_sink,
             next_id: AtomicU64::new(1),
             inner: RwLock::new(TelemetryInner {
                 total_requests: 0,
                 requests_with_violations: 0,
                 total_violations: 0,
+                faults_injected: 0,
                 status_2xx: 0,
                 status_3xx: 0,
                 status_4xx: 0,
                 status_5xx: 0,
+                method_status_counts: BTreeMap::new(),
                 recent_timestamps: VecDeque::with_capacity(1024),
                 latency_samples: VecDeque::with_capacity(MAX_LATENCY_SAMPLES),
                 recent_requests: VecDeque::with_capacity(MAX_LOG_ENTRIES),
@@ -200,6 +266,20 @@ impl TelemetryStore {
         }
     }
 
+    pub fn note_fault_injected(&self) {
+        if let Ok(mut inner) = self.inner.write() {
+            inner.faults_injected += 1;
+        }
+    }
+
+    pub fn finish_recording(&self) {
+        if let Some(ref sink) = self.record_sink
+            && let Ok(mut guard) = sink.lock()
+        {
+            guard.finish();
+        }
+    }
+
     pub fn next_request_seq(&self) -> u64 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
@@ -224,25 +304,51 @@ impl TelemetryStore {
         let timestamp = utc_now_rfc3339();
         let now = Instant::now();
 
-        if self.record_file.is_some() || self.keep_report_records {
+        let (
+            logged_query,
+            logged_req_headers,
+            logged_req_body,
+            logged_resp_headers,
+            logged_resp_body,
+        ) = if self.redaction.enabled {
+            (
+                self.redaction.redact_query(&query),
+                self.redaction.redact_headers(&request_headers),
+                request_body.as_ref().map(|v| self.redaction.redact_json(v)),
+                self.redaction.redact_headers(&response_headers),
+                response_body
+                    .as_ref()
+                    .map(|v| self.redaction.redact_json(v)),
+            )
+        } else {
+            (
+                query,
+                request_headers,
+                request_body,
+                response_headers,
+                response_body,
+            )
+        };
+
+        if self.record_sink.is_some() || self.keep_report_records {
             let rec = TrafficRecord {
                 timestamp: timestamp.clone(),
                 method: method.clone(),
                 path: path.clone(),
-                query: query.clone(),
-                request_headers: request_headers.clone(),
-                request_body: request_body.clone(),
+                query: logged_query.clone(),
+                request_headers: logged_req_headers.clone(),
+                request_body: logged_req_body.clone(),
                 status,
-                response_headers: response_headers.clone(),
-                response_body: response_body.clone(),
+                response_headers: logged_resp_headers.clone(),
+                response_body: logged_resp_body.clone(),
                 latency_ms,
                 violations: violations.clone(),
             };
-            if let Some(ref file_mtx) = self.record_file
+            if let Some(ref sink_mtx) = self.record_sink
                 && let Ok(line) = serde_json::to_string(&rec)
-                && let Ok(mut file) = file_mtx.lock()
+                && let Ok(mut sink) = sink_mtx.lock()
             {
-                let _ = writeln!(file, "{line}");
+                sink.write_line(&line);
             }
             if self.keep_report_records
                 && let Ok(mut inner) = self.inner.write()
@@ -253,13 +359,29 @@ impl TelemetryStore {
 
         if let Ok(mut inner) = self.inner.write() {
             inner.total_requests += 1;
-            match status {
-                200..=299 => inner.status_2xx += 1,
-                300..=399 => inner.status_3xx += 1,
-                400..=499 => inner.status_4xx += 1,
-                500..=599 => inner.status_5xx += 1,
-                _ => {}
-            }
+            let status_class = match status {
+                200..=299 => {
+                    inner.status_2xx += 1;
+                    "2xx"
+                }
+                300..=399 => {
+                    inner.status_3xx += 1;
+                    "3xx"
+                }
+                400..=499 => {
+                    inner.status_4xx += 1;
+                    "4xx"
+                }
+                500..=599 => {
+                    inner.status_5xx += 1;
+                    "5xx"
+                }
+                _ => "other",
+            };
+            *inner
+                .method_status_counts
+                .entry((method.clone(), status_class.to_string()))
+                .or_insert(0) += 1;
 
             inner.recent_timestamps.push_back(now);
             let cutoff = now.checked_sub(Duration::from_secs(5)).unwrap_or(now);
@@ -300,6 +422,7 @@ impl TelemetryStore {
                             method: method.clone(),
                             path: group_path,
                             direction: v.direction,
+                            severity: v.severity,
                             pointer: v.pointer.clone(),
                             code: v.code.clone(),
                             count: 1,
@@ -328,13 +451,13 @@ impl TelemetryStore {
                 timestamp,
                 method,
                 path,
-                query,
+                query: logged_query,
                 status,
                 latency_ms,
-                request_headers,
-                request_body,
-                response_headers,
-                response_body,
+                request_headers: logged_req_headers,
+                request_body: logged_req_body,
+                response_headers: logged_resp_headers,
+                response_body: logged_resp_body,
                 violations,
             });
         }
@@ -345,10 +468,12 @@ impl TelemetryStore {
             inner.total_requests = 0;
             inner.requests_with_violations = 0;
             inner.total_violations = 0;
+            inner.faults_injected = 0;
             inner.status_2xx = 0;
             inner.status_3xx = 0;
             inner.status_4xx = 0;
             inner.status_5xx = 0;
+            inner.method_status_counts.clear();
             inner.recent_timestamps.clear();
             inner.latency_samples.clear();
             inner.recent_requests.clear();
@@ -366,6 +491,91 @@ impl TelemetryStore {
             .map(|i| i.all_records_for_report.clone())
             .unwrap_or_default();
         ContractReport::from_records(spec, &records)
+    }
+
+    pub fn render_prometheus_metrics(&self) -> String {
+        let inner = self.inner.read().expect("telemetry lock poisoned");
+        let mode = self.mode.metric_label();
+        let mut sorted_lat: Vec<f64> = inner.latency_samples.iter().copied().collect();
+        sorted_lat.sort_by(|a, b| a.total_cmp(b));
+        let p50 = percentile(&sorted_lat, 50.0);
+        let p95 = percentile(&sorted_lat, 95.0);
+        let p99 = percentile(&sorted_lat, 99.0);
+
+        let mut out = String::new();
+        out.push_str("# HELP mocktap_requests_total Total HTTP requests handled by mocktap.\n");
+        out.push_str("# TYPE mocktap_requests_total counter\n");
+        for ((method, status_class), count) in &inner.method_status_counts {
+            out.push_str(&format!(
+                "mocktap_requests_total{{mode=\"{mode}\",method=\"{}\",status_class=\"{}\"}} {count}\n",
+                prom_escape(method),
+                prom_escape(status_class)
+            ));
+        }
+
+        out.push_str(
+            "# HELP mocktap_request_duration_ms Request latency quantiles in milliseconds.\n",
+        );
+        out.push_str("# TYPE mocktap_request_duration_ms gauge\n");
+        out.push_str(&format!(
+            "mocktap_request_duration_ms{{mode=\"{mode}\",quantile=\"0.5\"}} {p50:.4}\n"
+        ));
+        out.push_str(&format!(
+            "mocktap_request_duration_ms{{mode=\"{mode}\",quantile=\"0.95\"}} {p95:.4}\n"
+        ));
+        out.push_str(&format!(
+            "mocktap_request_duration_ms{{mode=\"{mode}\",quantile=\"0.99\"}} {p99:.4}\n"
+        ));
+
+        out.push_str("# HELP mocktap_route_requests_total Total requests per OpenAPI route.\n");
+        out.push_str("# TYPE mocktap_route_requests_total counter\n");
+        for ((method, route), (hits, _)) in &inner.route_hits {
+            out.push_str(&format!(
+                "mocktap_route_requests_total{{mode=\"{mode}\",method=\"{}\",route=\"{}\"}} {hits}\n",
+                prom_escape(method),
+                prom_escape(route)
+            ));
+        }
+
+        out.push_str(
+            "# HELP mocktap_violations_total Total OpenAPI contract violations detected.\n",
+        );
+        out.push_str("# TYPE mocktap_violations_total counter\n");
+        for g in inner.violation_groups.values() {
+            let dir = match g.direction {
+                ViolationDirection::Request => "request",
+                ViolationDirection::Response => "response",
+            };
+            let sev = match g.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+            };
+            out.push_str(&format!(
+                "mocktap_violations_total{{mode=\"{mode}\",method=\"{}\",route=\"{}\",direction=\"{dir}\",severity=\"{sev}\",code=\"{}\"}} {}\n",
+                prom_escape(&g.method),
+                prom_escape(&g.path),
+                prom_escape(&g.code),
+                g.count
+            ));
+        }
+
+        out.push_str(
+            "# HELP mocktap_faults_injected_total Total simulated error faults injected.\n",
+        );
+        out.push_str("# TYPE mocktap_faults_injected_total counter\n");
+        out.push_str(&format!(
+            "mocktap_faults_injected_total{{mode=\"{mode}\"}} {}\n",
+            inner.faults_injected
+        ));
+
+        out.push_str("# HELP mocktap_reloads_total Total spec/database hot reloads performed.\n");
+        out.push_str("# TYPE mocktap_reloads_total counter\n");
+        out.push_str(&format!(
+            "mocktap_reloads_total{{mode=\"{mode}\"}} {}\n",
+            inner.reload_count
+        ));
+
+        out
     }
 
     pub fn snapshot(&self) -> TelemetrySnapshot {
@@ -447,6 +657,12 @@ impl TelemetryStore {
             last_notice: inner.last_notice.clone(),
         }
     }
+}
+
+fn prom_escape(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
 }
 
 pub fn percentile(sorted: &[f64], pct: f64) -> f64 {

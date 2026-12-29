@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use mocktap_core::{
-    ContractReport, EXAMPLE_DB_JSON, EXAMPLE_OPENAPI_YAML, HttpRequestData, HttpResponseData,
-    JsonDb, MockConfig, OpenApiVersion, PreferOptions, RouteMatch, TrafficRecord,
-    ViolationDirection, generate_mock_for_request, load_spec_from_str, validate_exchange,
-    validate_request, validate_response,
+    ContractDiff, ContractReport, EXAMPLE_DB_JSON, EXAMPLE_OPENAPI_YAML, HttpRequestData,
+    HttpResponseData, JsonDb, MockConfig, OpenApiVersion, PreferOptions, REDACTED_PLACEHOLDER,
+    RedactionConfig, RouteMatch, TrafficRecord, ViolationDirection, generate_mock_for_request,
+    load_spec_from_str, validate_exchange, validate_request, validate_response,
 };
 use serde_json::json;
 
@@ -610,4 +610,237 @@ fn jsondb_full_crud_filtering_sorting_pagination_search_and_readonly() {
         Some(json!({ "title": "x" })),
     );
     assert_eq!(blocked.status, 403);
+}
+
+#[test]
+fn validator_handles_openapi_30_and_31_edge_cases_and_header_coercion() {
+    let yaml = r#"
+openapi: 3.1.0
+info: { title: Edge Cases, version: "1.0.0" }
+paths:
+  /items:
+    post:
+      parameters:
+        - name: X-Retry-Count
+          in: header
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 5
+        - name: dryRun
+          in: query
+          schema:
+            type: boolean
+        - name: ratio
+          in: query
+          schema:
+            type: number
+            minimum: 0.0
+            maximum: 1.0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sku, tags, price]
+              properties:
+                sku:
+                  type: string
+                  pattern: "^[A-Z]{3}-[0-9]{4}$"
+                note30:
+                  type: string
+                  nullable: true
+                note31:
+                  type: ["string", "null"]
+                tags:
+                  type: array
+                  minItems: 1
+                  maxItems: 3
+                  uniqueItems: true
+                  items:
+                    type: string
+                price:
+                  type: integer
+                  multipleOf: 5
+                homepage:
+                  type: string
+                  format: uri
+                birthDate:
+                  type: string
+                  format: date
+                choice:
+                  oneOf:
+                    - type: string
+                    - type: integer
+                nullableUnion:
+                  anyOf:
+                    - type: string
+                    - type: "null"
+      responses:
+        "200":
+          description: ok
+"#;
+
+    let spec = load_spec_from_str(yaml).unwrap();
+
+    // Valid request with coerced header + query + nullable 3.0/3.1 + valid formats
+    let valid_req = HttpRequestData {
+        method: "POST".into(),
+        path: "/items".into(),
+        query: BTreeMap::from([
+            ("dryRun".into(), "true".into()),
+            ("ratio".into(), "0.5".into()),
+        ]),
+        headers: BTreeMap::from([
+            ("x-retry-count".into(), "3".into()),
+            ("Content-Type".into(), "application/json".into()),
+        ]),
+        body: Some(json!({
+            "sku": "ABC-1234",
+            "note30": null,
+            "note31": null,
+            "tags": ["rust", "openapi"],
+            "price": 25,
+            "homepage": "https://mocktap.dev/docs",
+            "birthDate": "2024-02-29",
+            "choice": 42,
+            "nullableUnion": null
+        })),
+        raw_body_present: true,
+    };
+    let ok = validate_request(&spec, &valid_req);
+    assert!(ok.is_valid(), "expected valid, got {:?}", ok.violations);
+
+    // Invalid request hitting every edge case
+    let bad_req = HttpRequestData {
+        method: "POST".into(),
+        path: "/items".into(),
+        query: BTreeMap::from([
+            ("dryRun".into(), "maybe".into()),
+            ("ratio".into(), "2.5".into()),
+        ]),
+        headers: BTreeMap::from([
+            ("X-Retry-Count".into(), "9".into()),
+            ("Content-Type".into(), "application/json".into()),
+        ]),
+        body: Some(json!({
+            "sku": "bad-sku",
+            "tags": ["dup", "dup"],
+            "price": 7,
+            "homepage": "not a uri",
+            "birthDate": "2025-02-29",
+            "choice": true,
+            "nullableUnion": 123,
+            "extraField": "forbidden"
+        })),
+        raw_body_present: true,
+    };
+    let res = validate_request(&spec, &bad_req);
+    let codes: Vec<&str> = res.violations.iter().map(|v| v.code.as_str()).collect();
+    assert!(codes.contains(&"INVALID_PARAM_TYPE"), "codes: {codes:?}");
+    assert!(codes.contains(&"RANGE_VIOLATION"), "codes: {codes:?}");
+    assert!(codes.contains(&"PATTERN_MISMATCH"), "codes: {codes:?}");
+    assert!(
+        codes.contains(&"UNIQUE_ITEMS_VIOLATION"),
+        "codes: {codes:?}"
+    );
+    assert!(codes.contains(&"MULTIPLE_OF_VIOLATION"), "codes: {codes:?}");
+    assert!(codes.contains(&"FORMAT_MISMATCH"), "codes: {codes:?}");
+    assert!(codes.contains(&"ONE_OF_MISMATCH"), "codes: {codes:?}");
+    assert!(codes.contains(&"ANY_OF_MISMATCH"), "codes: {codes:?}");
+    assert!(codes.contains(&"ADDITIONAL_PROPERTY"), "codes: {codes:?}");
+}
+
+#[test]
+fn redaction_masks_sensitive_headers_query_and_nested_json_fields() {
+    let cfg = RedactionConfig::enabled_with_extra(vec!["x-internal-key".into(), "taxId".into()]);
+    let headers = BTreeMap::from([
+        ("Authorization".into(), "Bearer secret-jwt".into()),
+        ("X-Internal-Key".into(), "top-secret".into()),
+        ("Content-Type".into(), "application/json".into()),
+    ]);
+    let red_h = cfg.redact_headers(&headers);
+    assert_eq!(red_h["Authorization"], REDACTED_PLACEHOLDER);
+    assert_eq!(red_h["X-Internal-Key"], REDACTED_PLACEHOLDER);
+    assert_eq!(red_h["Content-Type"], "application/json");
+
+    let query = BTreeMap::from([
+        ("api_key".into(), "k123".into()),
+        ("page".into(), "1".into()),
+    ]);
+    let red_q = cfg.redact_query(&query);
+    assert_eq!(red_q["api_key"], REDACTED_PLACEHOLDER);
+    assert_eq!(red_q["page"], "1");
+
+    let payload = json!({
+        "user": {
+            "name": "Alice",
+            "password": "hunter2",
+            "user_token": "tok_abc",
+            "taxId": "123-45-6789"
+        },
+        "items": [{ "secret": "s1", "label": "public" }]
+    });
+    let red_j = cfg.redact_json(&payload);
+    assert_eq!(red_j["user"]["name"], "Alice");
+    assert_eq!(red_j["user"]["password"], REDACTED_PLACEHOLDER);
+    assert_eq!(red_j["user"]["user_token"], REDACTED_PLACEHOLDER);
+    assert_eq!(red_j["user"]["taxId"], REDACTED_PLACEHOLDER);
+    assert_eq!(red_j["items"][0]["secret"], REDACTED_PLACEHOLDER);
+    assert_eq!(red_j["items"][0]["label"], "public");
+}
+
+#[test]
+fn contract_diff_and_junit_github_outputs_detect_regressions_and_fixes() {
+    let spec = load_spec_from_str(EXAMPLE_OPENAPI_YAML).unwrap();
+
+    let make_rec = |status: u16, body: serde_json::Value| {
+        let mut r = TrafficRecord {
+            timestamp: "2026-01-01T00:00:00Z".into(),
+            method: "GET".into(),
+            path: "/pets".into(),
+            query: BTreeMap::new(),
+            request_headers: BTreeMap::new(),
+            request_body: None,
+            status,
+            response_headers: BTreeMap::from([("content-type".into(), "application/json".into())]),
+            response_body: Some(body),
+            latency_ms: 1.0,
+            violations: Vec::new(),
+        };
+        r.violations = validate_exchange(&spec, &r).violations;
+        r
+    };
+
+    let baseline = ContractReport::from_records(&spec, &[make_rec(418, json!({}))]);
+    let current = ContractReport::from_records(
+        &spec,
+        &[make_rec(200, json!([{ "id": "bad", "name": "Milo" }]))],
+    );
+
+    assert!(
+        current
+            .to_junit_xml()
+            .contains("<failure type=\"MISSING_REQUIRED_FIELD\"")
+    );
+    assert!(
+        current
+            .to_github_annotations()
+            .contains("::error title=OpenAPI response violation")
+    );
+
+    let diff = ContractDiff::compare(&baseline, &current);
+    assert!(diff.has_regressions());
+    assert_eq!(diff.resolved.len(), 1);
+    assert!(diff.added.len() >= 2);
+    assert!(diff.to_junit_xml().contains("failures="));
+    assert!(
+        diff.to_github_annotations()
+            .contains("::error title=New contract violation")
+    );
+    assert!(diff.to_markdown().contains("## Regressions"));
+    assert!(diff.to_markdown().contains("## Resolved"));
 }

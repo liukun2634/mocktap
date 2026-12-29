@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="mocktap v1.0.0 Interactive Ratatui TUI Dashboard Preview">
+  <defs>
+    <linearGradient id="termBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#0a0e14"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Terminal Window Chrome -->
+  <rect x="8" y="8" width="1184" height="664" rx="14" fill="url(#termBg)" stroke="#30363d" stroke-width="2"/>
+  <path d="M8 22 a14 14 0 0 1 14 -14 h1156 a14 14 0 0 1 14 14 v24 h-1184 z" fill="#161b22"/>
+  <line x1="8" y1="46" x2="1192" y2="46" stroke="#30363d" stroke-width="1"/>
+  <circle cx="32" cy="27" r="6" fill="#ff5f56"/>
+  <circle cx="52" cy="27" r="6" fill="#ffbd2e"/>
+  <circle cx="72" cy="27" r="6" fill="#27c93f"/>
+  <text x="600" y="31" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" fill="#8b949e">mocktap proxy petstore.openapi.yaml --upstream http://127.0.0.1:8080 --record traffic.jsonl.gz --redact --tui</text>
+
+  <!-- TUI Content Area -->
+  <g transform="translate(24, 60)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">
+
+    <!-- Runtime Header Box -->
+    <rect x="0" y="0" width="1152" height="44" rx="4" fill="#0d1117" stroke="#30363d"/>
+    <rect x="12" y="-7" width="66" height="14" fill="#0d1117"/>
+    <text x="16" y="4" font-size="11" fill="#8b949e">Runtime</text>
+    <rect x="14" y="11" width="244" height="22" rx="3" fill="#d946ef"/>
+    <text x="22" y="26" font-size="13" font-weight="700" fill="#090d16"> mocktap v1.0 | CONTRACT PROXY </text>
+    <text x="274" y="26" font-size="13" fill="#e6edf3">http://127.0.0.1:4010</text>
+    <text x="462" y="26" font-size="13" fill="#fbbf24">source: petstore.openapi.yaml</text>
+    <text x="716" y="26" font-size="13" fill="#8b949e">-&gt;</text>
+    <text x="742" y="26" font-size="13" fill="#60a5fa">http://127.0.0.1:8080</text>
+    <text x="936" y="26" font-size="12" fill="#34d399">[reloads: 1] [redact: on]</text>
+
+    <!-- Tabs Box -->
+    <rect x="0" y="54" width="1152" height="36" rx="4" fill="#0d1117" stroke="#30363d"/>
+    <text x="18" y="77" font-size="13" fill="#8b949e">[1] Overview</text>
+    <text x="150" y="77" font-size="13" fill="#30363d">|</text>
+    <text x="172" y="77" font-size="13" font-weight="700" fill="#22d3ee">[2] Live Requests (42)</text>
+    <line x1="172" y1="84" x2="344" y2="84" stroke="#22d3ee" stroke-width="2"/>
+    <text x="366" y="77" font-size="13" fill="#30363d">|</text>
+    <text x="388" y="77" font-size="13" fill="#f87171">[3] Contract Violations (7)</text>
+    <text x="618" y="77" font-size="13" fill="#30363d">|</text>
+    <text x="640" y="77" font-size="13" fill="#8b949e">[4] Routes (4)</text>
+
+    <!-- 4 KPI Summary Cards -->
+    <g transform="translate(0, 100)">
+      <rect x="0" y="0" width="276" height="68" rx="4" fill="#0d1117" stroke="#30363d"/>
+      <rect x="10" y="-7" width="84" height="14" fill="#0d1117"/>
+      <text x="14" y="4" font-size="11" fill="#8b949e">Throughput</text>
+      <text x="16" y="34" font-size="20" font-weight="700" fill="#22d3ee">27,402 req/s</text>
+      <text x="16" y="55" font-size="12" fill="#6e7681">Total: 50,042 reqs</text>
+
+      <rect x="292" y="0" width="276" height="68" rx="4" fill="#0d1117" stroke="#30363d"/>
+      <rect x="302" y="-7" width="136" height="14" fill="#0d1117"/>
+      <text x="306" y="4" font-size="11" fill="#8b949e">Latency (P50 / P99)</text>
+      <text x="308" y="34" font-size="20" font-weight="700" fill="#34d399">1.08 / 2.67 ms</text>
+      <text x="308" y="55" font-size="12" fill="#6e7681">P95: 1.89 ms</text>
+
+      <rect x="584" y="0" width="276" height="68" rx="4" fill="#0d1117" stroke="#ef4444" stroke-opacity="0.7"/>
+      <rect x="594" y="-7" width="136" height="14" fill="#0d1117"/>
+      <text x="598" y="4" font-size="11" fill="#f87171">Contract Violations</text>
+      <text x="600" y="34" font-size="20" font-weight="700" fill="#f87171">11.9% drift</text>
+      <text x="600" y="55" font-size="12" fill="#6e7681">7 total violations (5 reqs)</text>
+
+      <rect x="876" y="0" width="276" height="68" rx="4" fill="#0d1117" stroke="#30363d"/>
+      <rect x="886" y="-7" width="96" height="14" fill="#0d1117"/>
+      <text x="890" y="4" font-size="11" fill="#8b949e">Observability</text>
+      <text x="892" y="34" font-size="20" font-weight="700" fill="#fbbf24">:9090 /metrics</text>
+      <text x="892" y="55" font-size="12" fill="#6e7681">traffic.jsonl.gz · redacted</text>
+    </g>
+
+    <!-- Main Split View: Live Requests Table (left) + Violation Inspector Modal (right) -->
+    <g transform="translate(0, 180)">
+      <!-- Left: Live Requests -->
+      <rect x="0" y="0" width="604" height="390" rx="4" fill="#0d1117" stroke="#30363d"/>
+      <rect x="12" y="-7" width="274" height="14" fill="#0d1117"/>
+      <text x="16" y="4" font-size="11" fill="#8b949e">Live Requests (Enter to inspect drift)</text>
+
+      <!-- Table Header -->
+      <text x="16" y="28" font-size="12" font-weight="700" fill="#e6edf3">Time</text>
+      <text x="106" y="28" font-size="12" font-weight="700" fill="#e6edf3">Method</text>
+      <text x="172" y="28" font-size="12" font-weight="700" fill="#e6edf3">Path</text>
+      <text x="382" y="28" font-size="12" font-weight="700" fill="#e6edf3">Status</text>
+      <text x="446" y="28" font-size="12" font-weight="700" fill="#e6edf3">Latency</text>
+      <text x="524" y="28" font-size="12" font-weight="700" fill="#e6edf3">Contract</text>
+      <line x1="12" y1="36" x2="592" y2="36" stroke="#21262d"/>
+
+      <!-- Selected row highlight -->
+      <rect x="8" y="42" width="588" height="28" rx="3" fill="#1f2937"/>
+      <text x="16" y="61" font-size="12" fill="#e6edf3">15:42:18.4</text>
+      <text x="106" y="61" font-size="12" font-weight="700" fill="#22d3ee">GET</text>
+      <text x="172" y="61" font-size="12" fill="#f8fafc">/pets?limit=10</text>
+      <text x="382" y="61" font-size="12" fill="#34d399">200</text>
+      <text x="446" y="61" font-size="12" fill="#e6edf3">1.12 ms</text>
+      <text x="524" y="61" font-size="12" font-weight="700" fill="#f87171">3 DRIFT</text>
+
+      <!-- Row 2 -->
+      <text x="16" y="92" font-size="12" fill="#8b949e">15:42:18.1</text>
+      <text x="106" y="92" font-size="12" fill="#34d399">POST</text>
+      <text x="172" y="92" font-size="12" fill="#c9d1d9">/pets</text>
+      <text x="382" y="92" font-size="12" fill="#34d399">201</text>
+      <text x="446" y="92" font-size="12" fill="#8b949e">0.94 ms</text>
+      <text x="524" y="92" font-size="12" fill="#34d399">PASS</text>
+
+      <!-- Row 3 -->
+      <text x="16" y="122" font-size="12" fill="#8b949e">15:42:17.8</text>
+      <text x="106" y="122" font-size="12" fill="#22d3ee">GET</text>
+      <text x="172" y="122" font-size="12" fill="#c9d1d9">/pets/550e8400-e29b...</text>
+      <text x="382" y="122" font-size="12" fill="#fbbf24">418</text>
+      <text x="446" y="122" font-size="12" fill="#8b949e">1.38 ms</text>
+      <text x="524" y="122" font-size="12" font-weight="700" fill="#f87171">1 DRIFT</text>
+
+      <!-- Row 4 -->
+      <text x="16" y="152" font-size="12" fill="#8b949e">15:42:17.5</text>
+      <text x="106" y="152" font-size="12" fill="#34d399">POST</text>
+      <text x="172" y="152" font-size="12" fill="#c9d1d9">/pets</text>
+      <text x="382" y="152" font-size="12" fill="#fbbf24">422</text>
+      <text x="446" y="152" font-size="12" fill="#8b949e">0.62 ms</text>
+      <text x="524" y="152" font-size="12" font-weight="700" fill="#f87171">2 DRIFT</text>
+
+      <!-- Row 5 -->
+      <text x="16" y="182" font-size="12" fill="#8b949e">15:42:17.2</text>
+      <text x="106" y="182" font-size="12" fill="#22d3ee">GET</text>
+      <text x="172" y="182" font-size="12" fill="#c9d1d9">/pets/550e8400-e29b...</text>
+      <text x="382" y="182" font-size="12" fill="#34d399">200</text>
+      <text x="446" y="182" font-size="12" fill="#8b949e">0.89 ms</text>
+      <text x="524" y="182" font-size="12" fill="#34d399">PASS</text>
+
+      <!-- Row 6 -->
+      <text x="16" y="212" font-size="12" fill="#8b949e">15:42:16.9</text>
+      <text x="106" y="212" font-size="12" fill="#f87171">DELETE</text>
+      <text x="172" y="212" font-size="12" fill="#c9d1d9">/pets/550e8400-e29b...</text>
+      <text x="382" y="212" font-size="12" fill="#34d399">204</text>
+      <text x="446" y="212" font-size="12" fill="#8b949e">0.71 ms</text>
+      <text x="524" y="212" font-size="12" fill="#34d399">PASS</text>
+
+      <!-- Row 7 -->
+      <text x="16" y="242" font-size="12" fill="#8b949e">15:42:16.4</text>
+      <text x="106" y="242" font-size="12" fill="#22d3ee">GET</text>
+      <text x="172" y="242" font-size="12" fill="#c9d1d9">/pets?status=available</text>
+      <text x="382" y="242" font-size="12" fill="#34d399">200</text>
+      <text x="446" y="242" font-size="12" fill="#8b949e">1.05 ms</text>
+      <text x="524" y="242" font-size="12" fill="#34d399">PASS</text>
+
+      <!-- Status Distribution Mini-Bars -->
+      <line x1="12" y1="270" x2="592" y2="270" stroke="#21262d"/>
+      <text x="16" y="294" font-size="11" font-weight="700" fill="#8b949e">HTTP STATUS DISTRIBUTION</text>
+      <rect x="16" y="308" width="420" height="16" rx="3" fill="#22c55e"/>
+      <text x="446" y="320" font-size="12" fill="#34d399">2xx  88.1%</text>
+      <rect x="16" y="332" width="56" height="16" rx="3" fill="#eab308"/>
+      <text x="82" y="344" font-size="12" fill="#fbbf24">4xx  10.2%</text>
+      <rect x="16" y="356" width="14" height="16" rx="3" fill="#ef4444"/>
+      <text x="40" y="368" font-size="12" fill="#f87171">5xx   1.7%</text>
+
+      <!-- Right: Contract Violation Detail Inspector -->
+      <rect x="620" y="0" width="532" height="390" rx="4" fill="#0d1117" stroke="#22d3ee" stroke-width="1.5"/>
+      <rect x="632" y="-7" width="356" height="14" fill="#0d1117"/>
+      <text x="636" y="4" font-size="11" font-weight="700" fill="#22d3ee">Inspect #42 — GET /pets -&gt; 200 (1.12 ms)</text>
+
+      <text x="636" y="28" font-size="12" font-weight="700" fill="#f87171">--- Contract Violations (3) ---</text>
+
+      <text x="636" y="52" font-size="12" font-weight="700" fill="#f87171">[ERROR] Response body /0/status</text>
+      <text x="646" y="70" font-size="11" fill="#fbbf24">MISSING_REQUIRED_FIELD</text>
+      <text x="646" y="86" font-size="11" fill="#94a3b8">expected: required property 'status' | actual: (missing)</text>
+
+      <text x="636" y="112" font-size="12" font-weight="700" fill="#f87171">[ERROR] Response body /0/id</text>
+      <text x="646" y="130" font-size="11" fill="#fbbf24">FORMAT_MISMATCH</text>
+      <text x="646" y="146" font-size="11" fill="#94a3b8">expected: format 'uuid' | actual: "not-a-uuid"</text>
+
+      <text x="636" y="172" font-size="12" font-weight="700" fill="#f87171">[ERROR] Response body /0/age</text>
+      <text x="646" y="190" font-size="11" fill="#fbbf24">TYPE_MISMATCH</text>
+      <text x="646" y="206" font-size="11" fill="#94a3b8">expected: integer | actual: string ("wrong-type")</text>
+
+      <line x1="636" y1="224" x2="1136" y2="224" stroke="#21262d"/>
+      <text x="636" y="244" font-size="12" font-weight="700" fill="#67e8f9">--- Redacted Response Body (JSON) ---</text>
+      <text x="636" y="266" font-size="12" fill="#c9d1d9">[ {</text>
+      <text x="652" y="284" font-size="12" fill="#79c0ff">"id"</text><text x="684" y="284" font-size="12" fill="#c9d1d9">: </text><text x="696" y="284" font-size="12" fill="#f87171">"not-a-uuid"</text><text x="786" y="284" font-size="12" fill="#c9d1d9">,</text>
+      <text x="652" y="302" font-size="12" fill="#79c0ff">"name"</text><text x="698" y="302" font-size="12" fill="#c9d1d9">: </text><text x="710" y="302" font-size="12" fill="#a5d6ff">"DriftPet"</text><text x="786" y="302" font-size="12" fill="#c9d1d9">,</text>
+      <text x="652" y="320" font-size="12" fill="#79c0ff">"age"</text><text x="690" y="320" font-size="12" fill="#c9d1d9">: </text><text x="702" y="320" font-size="12" fill="#f87171">"wrong-type"</text><text x="792" y="320" font-size="12" fill="#c9d1d9">,</text>
+      <text x="652" y="338" font-size="12" fill="#79c0ff">"api_key"</text><text x="720" y="338" font-size="12" fill="#c9d1d9">: </text><text x="732" y="338" font-size="12" fill="#34d399">"[REDACTED]"</text>
+      <text x="636" y="356" font-size="12" fill="#c9d1d9">} ]</text>
+      <text x="636" y="378" font-size="11" fill="#6e7681">X-Mocktap-Violations: 3 · Authorization: [REDACTED]</text>
+    </g>
+
+    <!-- Footer Shortcut Bar -->
+    <text x="4" y="596" font-size="12" fill="#8b949e">Tab/1-4: Tabs | Up/Down/j/k: Navigate | Enter: Inspect | Space: Pause | /: Filter | r: Reset | q: Quit</text>
+  </g>
+</svg>

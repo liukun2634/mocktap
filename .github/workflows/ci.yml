@@ -33,5 +33,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      - run: cargo build --release --bin mocktap
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked --bin mocktap

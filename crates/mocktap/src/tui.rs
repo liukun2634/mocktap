@@ -250,7 +250,7 @@ fn draw_header(frame: &mut ratatui::Frame<'_>, area: Rect, app: &TuiApp, snap: &
 
     let mut spans = vec![
         Span::styled(
-            format!(" mocktap v0.1 | {} ", snap.mode.label()),
+            format!(" mocktap v1.0 | {} ", snap.mode.label()),
             Style::default()
                 .fg(Color::Black)
                 .bg(mode_color)

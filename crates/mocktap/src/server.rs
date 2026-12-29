@@ -9,12 +9,14 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
+use mocktap_core::prng::DeterministicRng;
 use mocktap_core::{
     HttpRequestData, HttpResponseData, JsonDb, MockConfig, OpenApiSpec, RouteMatch,
     generate_mock_for_request, load_spec_from_file, validate_request, validate_response,
 };
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
+use crate::client::UpstreamClient;
 use crate::http_util::{
     apply_cors_headers, cors_preflight_response, header_map_to_btree, is_hop_by_hop_header,
     parse_json_bytes, parse_query_map,
@@ -23,10 +25,77 @@ use crate::telemetry::{TelemetryStore, count_error_violations};
 
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+#[derive(Debug, Clone, Default)]
+pub struct FaultConfig {
+    pub delay_ms: u64,
+    pub jitter_ms: u64,
+    pub error_rate: f64,
+    pub seed: u64,
+}
+
+impl FaultConfig {
+    pub async fn apply_delay(&self, req_seq: u64) {
+        if self.delay_ms == 0 && self.jitter_ms == 0 {
+            return;
+        }
+        let jitter = if self.jitter_ms > 0 {
+            let mut rng = DeterministicRng::new(
+                self.seed
+                    .wrapping_add(req_seq.wrapping_mul(0x9e37_79b9_7f4a_7c15)),
+            );
+            rng.range_usize(0, self.jitter_ms as usize) as u64
+        } else {
+            0
+        };
+        let total = self.delay_ms.saturating_add(jitter);
+        if total > 0 {
+            tokio::time::sleep(Duration::from_millis(total)).await;
+        }
+    }
+
+    pub fn should_inject_error(&self, req_seq: u64) -> bool {
+        if self.error_rate <= 0.0 {
+            return false;
+        }
+        if self.error_rate >= 1.0 {
+            return true;
+        }
+        let mut rng = DeterministicRng::new(
+            self.seed
+                .wrapping_add(req_seq.wrapping_mul(0xbf58_476d_1ce4_e5b9)),
+        );
+        rng.next_f64() < self.error_rate
+    }
+}
+
+fn injected_fault_response(
+    mode_label: &str,
+    error_rate: f64,
+    cors: bool,
+) -> (Response, serde_json::Value) {
+    let body = serde_json::json!({
+        "error": "Injected fault by mocktap",
+        "fault": true,
+        "error_rate": error_rate
+    });
+    let mut resp = Response::builder()
+        .status(StatusCode::INTERNAL_SERVER_ERROR)
+        .header("Content-Type", "application/json")
+        .header("X-Mocktap-Mode", mode_label)
+        .header("X-Mocktap-Fault", "injected")
+        .body(Body::from(serde_json::to_vec(&body).unwrap_or_default()))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    if cors {
+        apply_cors_headers(resp.headers_mut());
+    }
+    (resp, body)
+}
+
 #[derive(Clone)]
 pub struct MockServerState {
     pub spec: Arc<RwLock<OpenApiSpec>>,
     pub mock_config: MockConfig,
+    pub fault_config: FaultConfig,
     pub validate_request: bool,
     pub cors: bool,
     pub quiet: bool,
@@ -47,6 +116,8 @@ async fn handle_mock_request(State(state): State<MockServerState>, req: Request)
     }
 
     let req_seq = state.telemetry.next_request_seq();
+    state.fault_config.apply_delay(req_seq).await;
+
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
     let query = parse_query_map(req.uri().query());
@@ -56,6 +127,35 @@ async fn handle_mock_request(State(state): State<MockServerState>, req: Request)
         .await
         .unwrap_or_default();
     let req_json = parse_json_bytes(&raw_body);
+
+    if state.fault_config.should_inject_error(req_seq) {
+        state.telemetry.note_fault_injected();
+        let (resp, err_body) =
+            injected_fault_response("mock", state.fault_config.error_rate, state.cors);
+        let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
+        if !state.quiet {
+            log_stdout_line(&method, &path, 500, latency_ms, 0);
+        }
+        state.telemetry.record_exchange(
+            req_seq,
+            method,
+            path,
+            None,
+            None,
+            query,
+            req_headers,
+            req_json,
+            500,
+            BTreeMap::from([
+                ("content-type".into(), "application/json".into()),
+                ("x-mocktap-fault".into(), "injected".into()),
+            ]),
+            Some(err_body),
+            latency_ms,
+            Vec::new(),
+        );
+        return resp;
+    }
 
     let (status, content_type, resp_headers_map, resp_body, matched_route, violations) = {
         let spec = state.spec.read().expect("spec lock poisoned");
@@ -196,7 +296,7 @@ async fn handle_mock_request(State(state): State<MockServerState>, req: Request)
 pub struct ProxyServerState {
     pub spec: Arc<RwLock<OpenApiSpec>>,
     pub upstream: String,
-    pub client: reqwest::Client,
+    pub client: UpstreamClient,
     pub fail_on_errors: bool,
     pub cors: bool,
     pub quiet: bool,
@@ -303,19 +403,26 @@ async fn handle_proxy_request(State(state): State<ProxyServerState>, req: Reques
         _ => format!("{base}{path}"),
     };
 
-    let reqwest_method =
-        reqwest::Method::from_bytes(method_str.as_bytes()).unwrap_or(reqwest::Method::GET);
-    let mut up_req = state.client.request(reqwest_method, &upstream_url);
+    let forward_method = Method::from_bytes(method_str.as_bytes()).unwrap_or(Method::GET);
+    let mut forward_headers = BTreeMap::new();
     for (name, value) in &orig_headers {
-        if !is_hop_by_hop_header(name.as_str()) {
-            up_req = up_req.header(name.as_str(), value.as_bytes());
+        if !is_hop_by_hop_header(name.as_str())
+            && let Ok(val_str) = value.to_str()
+        {
+            forward_headers.insert(name.as_str().to_string(), val_str.to_string());
         }
     }
-    if !raw_req_body.is_empty() {
-        up_req = up_req.body(raw_req_body.to_vec());
-    }
 
-    let upstream_resp = match up_req.send().await {
+    let upstream_resp = match state
+        .client
+        .send(
+            forward_method,
+            &upstream_url,
+            &forward_headers,
+            raw_req_body,
+        )
+        .await
+    {
         Ok(r) => r,
         Err(err) => {
             let err_body = serde_json::json!({
@@ -356,10 +463,10 @@ async fn handle_proxy_request(State(state): State<ProxyServerState>, req: Reques
         }
     };
 
-    let up_status = upstream_resp.status().as_u16();
-    let up_headers = upstream_resp.headers().clone();
+    let up_status = upstream_resp.status.as_u16();
+    let up_headers = upstream_resp.headers;
     let up_headers_map = header_map_to_btree(&up_headers);
-    let up_body_bytes = upstream_resp.bytes().await.unwrap_or_default();
+    let up_body_bytes = upstream_resp.body;
     let up_json = parse_json_bytes(&up_body_bytes);
 
     let resp_data = HttpResponseData {
@@ -492,7 +599,7 @@ pub struct JsonServerState {
     pub db: Arc<RwLock<JsonDb>>,
     pub db_path: Option<PathBuf>,
     pub persist_writes: bool,
-    pub delay_ms: u64,
+    pub fault_config: FaultConfig,
     pub cors: bool,
     pub quiet: bool,
     pub last_self_write: Arc<RwLock<Option<Instant>>>,
@@ -512,11 +619,9 @@ async fn handle_json_request(State(state): State<JsonServerState>, req: Request)
         return cors_preflight_response();
     }
 
-    if state.delay_ms > 0 {
-        tokio::time::sleep(Duration::from_millis(state.delay_ms)).await;
-    }
-
     let req_seq = state.telemetry.next_request_seq();
+    state.fault_config.apply_delay(req_seq).await;
+
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
     let query = parse_query_map(req.uri().query());
@@ -532,6 +637,35 @@ async fn handle_json_request(State(state): State<JsonServerState>, req: Request)
         .await
         .unwrap_or_default();
     let req_json = parse_json_bytes(&raw_body);
+
+    if state.fault_config.should_inject_error(req_seq) {
+        state.telemetry.note_fault_injected();
+        let (resp, err_body) =
+            injected_fault_response("json-server", state.fault_config.error_rate, state.cors);
+        let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
+        if !state.quiet {
+            log_stdout_line(&method, &path, 500, latency_ms, 0);
+        }
+        state.telemetry.record_exchange(
+            req_seq,
+            method,
+            path,
+            None,
+            collection_key,
+            query,
+            req_headers,
+            req_json,
+            500,
+            BTreeMap::from([
+                ("content-type".into(), "application/json".into()),
+                ("x-mocktap-fault".into(), "injected".into()),
+            ]),
+            Some(err_body),
+            latency_ms,
+            Vec::new(),
+        );
+        return resp;
+    }
 
     let (db_resp, updated_collections) = {
         let mut db = state.db.write().expect("db lock poisoned");

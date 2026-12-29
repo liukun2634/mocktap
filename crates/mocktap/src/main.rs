@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use clap::Parser;
 use mocktap::commands::{Cli, run_cli};
 

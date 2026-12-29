@@ -1,6 +1,6 @@
 /target
-Cargo.lock
 *.jsonl
+*.jsonl.gz
 *.tmp
 .DS_Store
 Thumbs.db

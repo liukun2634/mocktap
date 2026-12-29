@@ -119,11 +119,17 @@ pub struct TrafficRecord {
     pub violations: Vec<Violation>,
 }
 
+fn default_error_severity() -> Severity {
+    Severity::Error
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EndpointViolationGroup {
     pub method: String,
     pub path: String,
     pub direction: ViolationDirection,
+    #[serde(default = "default_error_severity")]
+    pub severity: Severity,
     pub pointer: String,
     pub code: String,
     pub count: usize,
@@ -183,6 +189,7 @@ impl ContractReport {
                         method: rec.method.clone(),
                         path: rec.path.clone(),
                         direction: v.direction,
+                        severity: v.severity,
                         pointer: v.pointer.clone(),
                         code: v.code.clone(),
                         count: 1,
@@ -246,6 +253,111 @@ impl ContractReport {
         }
         md
     }
+
+    pub fn to_table(&self) -> String {
+        let mut out = String::new();
+        out.push_str(&format!(
+            "mocktap check — {} ({})\n",
+            self.spec_title, self.spec_version
+        ));
+        out.push_str(&format!(
+            "  checked {} exchange(s): {} with violations, {} total ({} error, {} warning)\n",
+            self.total_requests,
+            self.requests_with_violations,
+            self.total_violations,
+            self.error_violations,
+            self.warning_violations
+        ));
+        for g in &self.groups {
+            let ptr = if g.pointer.is_empty() {
+                "/"
+            } else {
+                &g.pointer
+            };
+            out.push_str(&format!(
+                "  [{:>3}x] {:?} {} {} ({}) [{}] {}\n",
+                g.count, g.direction, g.method, g.path, ptr, g.code, g.sample_message
+            ));
+        }
+        out
+    }
+
+    pub fn to_junit_xml(&self) -> String {
+        let failures = self.groups.len();
+        let tests = failures.max(1);
+        let mut xml = String::new();
+        xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        xml.push_str(&format!(
+            "<testsuites tests=\"{tests}\" failures=\"{failures}\">\n"
+        ));
+        xml.push_str(&format!(
+            "  <testsuite name=\"mocktap: {} ({})\" tests=\"{tests}\" failures=\"{failures}\">\n",
+            escape_xml(&self.spec_title),
+            escape_xml(&self.spec_version)
+        ));
+        if self.groups.is_empty() {
+            xml.push_str(
+                "    <testcase classname=\"mocktap.contract\" name=\"all-exchanges-conform\"/>\n",
+            );
+        } else {
+            for g in &self.groups {
+                let ptr = if g.pointer.is_empty() {
+                    "/"
+                } else {
+                    &g.pointer
+                };
+                let dir = match g.direction {
+                    ViolationDirection::Request => "request",
+                    ViolationDirection::Response => "response",
+                };
+                let name = format!("{dir} {} {} {ptr} ({})", g.method, g.path, g.code);
+                xml.push_str(&format!(
+                    "    <testcase classname=\"mocktap.contract.{dir}\" name=\"{}\">\n      <failure type=\"{}\" message=\"{}\">Occurrences: {} | Expected: {} | Actual: {}</failure>\n    </testcase>\n",
+                    escape_xml(&name),
+                    escape_xml(&g.code),
+                    escape_xml(&g.sample_message),
+                    g.count,
+                    escape_xml(&g.expected),
+                    escape_xml(&g.actual),
+                ));
+            }
+        }
+        xml.push_str("  </testsuite>\n</testsuites>\n");
+        xml
+    }
+
+    pub fn to_github_annotations(&self) -> String {
+        let mut out = String::new();
+        for g in &self.groups {
+            let level = match g.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+            };
+            let dir = match g.direction {
+                ViolationDirection::Request => "request",
+                ViolationDirection::Response => "response",
+            };
+            let ptr = if g.pointer.is_empty() {
+                "/"
+            } else {
+                &g.pointer
+            };
+            out.push_str(&format!(
+                "::{level} title=OpenAPI {dir} violation ({}) {} {}::{} {} {} [{}x] {} (expected: {}, actual: {})\n",
+                g.code, g.method, g.path, g.method, g.path, ptr, g.count, g.sample_message, g.expected, g.actual
+            ));
+        }
+        out
+    }
+}
+
+pub(crate) fn escape_xml(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 /// Validates an incoming HTTP request against the OpenAPI specification.
@@ -658,8 +770,8 @@ pub fn validate_schema(
         return;
     }
 
-    if value.is_null() {
-        if !schema.types.is_empty() && !schema.allows_null() {
+    if value.is_null() && !schema.types.is_empty() {
+        if !schema.allows_null() {
             violations.push(Violation::error(
                 direction,
                 location,
@@ -1015,6 +1127,27 @@ pub fn validate_schema(
                         ),
                     ));
                 }
+                if let Some(mult) = schema.multiple_of
+                    && mult > 0.0
+                {
+                    let quotient = val / mult;
+                    if (quotient - quotient.round()).abs() > 1e-9 {
+                        violations.push(Violation::error(
+                            direction,
+                            location,
+                            pointer,
+                            "MULTIPLE_OF_VIOLATION",
+                            format!("multiple of {mult}"),
+                            val.to_string(),
+                            format!(
+                                "Number {} at '{}' is not a multiple of {}",
+                                val,
+                                display_pointer(pointer),
+                                mult
+                            ),
+                        ));
+                    }
+                }
             }
         }
         _ => {}
@@ -1137,11 +1270,32 @@ fn validate_string_format(fmt: &str, value: &str) -> bool {
         "date-time" => is_valid_date_time(value),
         "ipv4" => value.parse::<std::net::Ipv4Addr>().is_ok(),
         "ipv6" => value.parse::<std::net::Ipv6Addr>().is_ok(),
-        "uri" | "url" => {
-            (value.starts_with("http://") || value.starts_with("https://") || value.contains("://"))
-                && !value.contains(' ')
-        }
+        "uri" | "url" => is_valid_uri(value),
         _ => true,
+    }
+}
+
+fn is_valid_uri(s: &str) -> bool {
+    if s.is_empty() || s.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let Some((scheme, rest)) = s.split_once(':') else {
+        return false;
+    };
+    let mut chars = scheme.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphabetic() {
+        return false;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
+        return false;
+    }
+    if let Some(after_slashes) = rest.strip_prefix("//") {
+        !after_slashes.is_empty()
+    } else {
+        !rest.is_empty()
     }
 }
 
@@ -1191,7 +1345,17 @@ fn is_valid_date(s: &str) -> bool {
     let Ok(day) = s[8..10].parse::<u8>() else {
         return false;
     };
-    year >= 1 && (1..=12).contains(&month) && (1..=31).contains(&day)
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let leap =
+                (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+            if leap { 29 } else { 28 }
+        }
+        _ => return false,
+    };
+    year >= 1 && (1..=max_day).contains(&day)
 }
 
 fn is_valid_date_time(s: &str) -> bool {

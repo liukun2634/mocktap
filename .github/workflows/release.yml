@@ -18,15 +18,23 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             archive: tar.gz
+            cross_arm64: false
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            archive: tar.gz
+            cross_arm64: true
           - os: macos-latest
             target: aarch64-apple-darwin
             archive: tar.gz
-          - os: macos-13
+            cross_arm64: false
+          - os: macos-latest
             target: x86_64-apple-darwin
             archive: tar.gz
+            cross_arm64: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             archive: zip
+            cross_arm64: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -34,21 +42,30 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      - name: Install aarch64 Linux cross-compiler
+        if: matrix.cross_arm64
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
       - name: Build release binary
-        run: cargo build --release --bin mocktap --target ${{ matrix.target }}
+        env:
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --locked --bin mocktap --target ${{ matrix.target }}
       - name: Package (Unix)
         if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
-          mkdir -p dist
-          tar -czf "dist/mocktap-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" \
-            -C "target/${{ matrix.target }}/release" mocktap
+          mkdir -p dist stage
+          cp "target/${{ matrix.target }}/release/mocktap" stage/
+          cp README.md LICENSE stage/
+          tar -czf "dist/mocktap-${{ github.ref_name }}-${{ matrix.target }}.tar.gz" -C stage .
       - name: Package (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path "target\${{ matrix.target }}\release\mocktap.exe" `
+          New-Item -ItemType Directory -Force -Path dist, stage | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\mocktap.exe" stage\
+          Copy-Item README.md, LICENSE stage\
+          Compress-Archive -Path "stage\*" `
             -DestinationPath "dist\mocktap-${{ github.ref_name }}-${{ matrix.target }}.zip"
       - uses: actions/upload-artifact@v4
         with:

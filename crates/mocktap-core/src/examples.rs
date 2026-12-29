@@ -196,7 +196,7 @@ pub const EXAMPLE_DB_JSON: &str = r#"{
   ],
   "profile": {
     "name": "mocktap",
-    "version": "0.1.0"
+    "version": "1.0.0"
   }
 }
 "#;
